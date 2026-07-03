@@ -35,11 +35,12 @@ const Statistics: React.FC = () => {
     loadStats,
     loadAvailableMonths
   } = useAppStore()
+  const refreshTrigger = useAppStore(s => s.refreshTrigger)
 
   useEffect(() => {
     loadAvailableMonths()
     loadStats(currentYear, currentMonth)
-  }, [])
+  }, [refreshTrigger])
 
   const handleMonthChange = (value: string) => {
     const [yearStr, monthStr] = value.split('-')

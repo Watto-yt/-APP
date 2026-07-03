@@ -5,6 +5,7 @@ import { useAppStore } from '../store/useAppStore'
 
 const BudgetCard: React.FC = () => {
   const { currentYear, currentMonth } = useAppStore()
+  const refreshTrigger = useAppStore(s => s.refreshTrigger)
   const [budget, setBudget] = useState(0)
   const [spent, setSpent] = useState(0)
   const [editing, setEditing] = useState(false)
@@ -13,7 +14,7 @@ const BudgetCard: React.FC = () => {
   useEffect(() => {
     loadBudget()
     loadSpent()
-  }, [currentYear, currentMonth])
+  }, [currentYear, currentMonth, refreshTrigger])
 
   const loadBudget = async () => {
     try {

@@ -47,6 +47,7 @@ const RecordList: React.FC = () => {
     loadCategories,
     setFilter
   } = useAppStore()
+  const refreshTrigger = useAppStore(s => s.refreshTrigger)
 
   // 高级筛选
   const [showAdvanced, setShowAdvanced] = useState(false)
@@ -58,7 +59,7 @@ const RecordList: React.FC = () => {
       loadCategories()
     }
     loadRecords()
-  }, [])
+  }, [refreshTrigger])
 
   const handleRefresh = useCallback(() => {
     loadRecords()

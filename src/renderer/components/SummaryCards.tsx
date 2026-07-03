@@ -5,6 +5,7 @@ import {
   ClockCircleOutlined,
   ShoppingCartOutlined
 } from '@ant-design/icons'
+import { useAppStore } from '../store/useAppStore'
 
 interface SummaryData {
   today: number
@@ -15,10 +16,11 @@ interface SummaryData {
 const SummaryCards: React.FC = () => {
   const [summary, setSummary] = useState<SummaryData>({ today: 0, thisWeek: 0, thisMonth: 0 })
   const [loading, setLoading] = useState(true)
+  const refreshTrigger = useAppStore(s => s.refreshTrigger)
 
   useEffect(() => {
     loadSummary()
-  }, [])
+  }, [refreshTrigger])
 
   const loadSummary = async () => {
     setLoading(true)

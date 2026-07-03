@@ -32,7 +32,7 @@ const AddRecord: React.FC<AddRecordProps> = ({ onSuccess }) => {
   const [form] = Form.useForm()
   const [submitting, setSubmitting] = useState(false)
   const [recordType, setRecordType] = useState<'expense' | 'income'>('expense')
-  const { categories, loadCategories } = useAppStore()
+  const { categories, loadCategories, triggerRefresh } = useAppStore()
 
   useEffect(() => {
     if (categories.length === 0) {
@@ -73,6 +73,7 @@ const AddRecord: React.FC<AddRecordProps> = ({ onSuccess }) => {
       message.success(recordType === 'expense' ? '记账成功！' : '记录收入成功！')
       form.resetFields()
       form.setFieldsValue({ date: dayjs() })
+      triggerRefresh()
       onSuccess?.()
     } catch (err) {
       console.error('Failed to add record:', err)

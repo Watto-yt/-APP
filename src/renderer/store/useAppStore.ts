@@ -60,6 +60,10 @@ interface AppState {
   currentYear: number
   currentMonth: number
   setCurrentMonth: (year: number, month: number) => void
+
+  // 刷新信号（每次 +1，组件监听此值来刷新数据）
+  refreshTrigger: number
+  triggerRefresh: () => void
 }
 
 const now = new Date()
@@ -151,5 +155,11 @@ export const useAppStore = create<AppState>((set, get) => ({
   currentMonth: now.getMonth() + 1,
   setCurrentMonth: (year, month) => {
     set({ currentYear: year, currentMonth: month })
+  },
+
+  // 刷新信号
+  refreshTrigger: 0,
+  triggerRefresh: () => {
+    set(state => ({ refreshTrigger: state.refreshTrigger + 1 }))
   }
 }))
