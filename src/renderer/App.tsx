@@ -20,6 +20,7 @@ import AddRecord from './pages/AddRecord'
 import RecordList from './pages/RecordList'
 import Statistics from './pages/Statistics'
 import CategoryManager from './pages/CategoryManager'
+import SnakeGame from './pages/SnakeGame'
 import { useAppStore } from './store/useAppStore'
 
 const { Header, Content } = Layout
@@ -98,6 +99,15 @@ const App: React.FC = () => {
         </span>
       ),
       children: <CategoryManager />
+    },
+    {
+      key: 'snake',
+      label: (
+        <span className="flex items-center gap-1.5">
+          🐍 贪吃蛇
+        </span>
+      ),
+      children: <SnakeGame />
     }
   ]
 
