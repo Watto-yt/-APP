@@ -1,3 +1,19 @@
+/**
+ * SnakeGame - 贪吃蛇小游戏
+ *
+ * 在 HTML Canvas 上运行经典贪吃蛇游戏，作为记账 APP 的休闲小功能。
+ *
+ * 核心特性：
+ * - Canvas 绘制（自绘蛇身、食物、网格背景、各种状态遮罩）
+ * - requestAnimationFrame 游戏循环（每秒 60 帧但按固定间隔移动蛇）
+ * - 键盘控制（方向键 / WASD 移动，空格暂停，Enter 重新开始）
+ * - 适配暗色模式（通过 body CSS class 判断当前主题）
+ * - 适配高分屏（HiDPI，根据 window.devicePixelRatio 放大绘制缓冲区防止模糊）
+ * - 速度递增机制（每吃一个食物，移动间隔缩短，游戏越来越快）
+ * - 最高分记录（存储在 localStorage，跨会话保持）
+ *
+ * 游戏状态机：idle → running → (paused ⇄ running) → over → idle
+ */
 import React, { useRef, useEffect, useState, useCallback } from 'react'
 import { Button, Space, Card, Statistic } from 'antd'
 import {
@@ -29,16 +45,36 @@ interface GameState {
 
 // ── 常量 ────────────────────────────────────────────────
 
+// 棋盘尺寸：20×20 的网格
 const GRID_SIZE = 20
+// 每个格子的像素大小（CSS 像素，未考虑 HiDPI）
 const CELL_SIZE = 20 // canvas = 400 × 400
+// Canvas 的总尺寸（CSS 像素）
 const CANVAS_SIZE = GRID_SIZE * CELL_SIZE
 
+// 蛇的初始位置：水平 3 格，从 (10,10) 到 (8,10)，初始方向为右
 const INITIAL_SNAKE: Point[] = [
   { x: 10, y: 10 },
   { x: 9, y: 10 },
   { x: 8, y: 10 },
 ]
 
+/**
+ * 速度常量说明：
+ *
+ * INITIAL_MOVE_MS = 140ms
+ *   游戏开始时蛇每 140 毫秒移动一格，约每秒 7 步
+ *   这个速度对新手友好，有足够的反应时间来转向
+ *
+ * MIN_MOVE_MS = 55ms
+ *   蛇的最快速度，约每秒 18 步
+ *   即使老手也有挑战性，不会快到不可玩
+ *
+ * SPEED_STEP = 3ms
+ *   每吃到一个食物，移动间隔缩短 3 毫秒
+ *   速度变化平缓，玩家不会感到突兀
+ *   从 140ms 降到 55ms 需要吃约 28 个食物，游戏节奏渐进加速
+ */
 const INITIAL_MOVE_MS = 140  // 初始每次移动间隔（ms）
 const MIN_MOVE_MS = 55       // 最快速度
 const SPEED_STEP = 3         // 每吃一个食物加快的毫秒数
@@ -95,7 +131,23 @@ const SnakeGame: React.FC = () => {
     statusRef.current = status
   }, [status])
 
-  // HiDPI canvas 初始化：根据设备像素比放大绘制缓冲区，避免模糊
+  /**
+   * 【useEffect 1】HiDPI 画布初始化 —— 解决高分屏模糊问题
+   *
+   * 为什么需要这个 useEffect？
+   *   Canvas 元素有两个尺寸概念：
+   *   - CSS 尺寸（style.width/height）：在页面上占据的视觉大小
+   *   - 缓冲区尺寸（canvas.width/height）：实际像素缓冲区的大小
+   *   在 Retina 屏幕（devicePixelRatio=2）上，如果缓冲区尺寸 = CSS 尺寸，
+   *   每个 CSS 像素只有 1 个物理像素，看起来是模糊的。
+   *   解决：把缓冲区放大 devicePixelRatio 倍，
+   *   然后绘制时用 ctx.setTransform(dpr...) 把坐标缩回去，
+   *   这样 1 个 CSS 像素对应 dpr 个物理像素，清晰锐利。
+   *
+   * 为什么在空依赖的 useEffect 中执行？
+   *   Canvas 的初始尺寸设置只需做一次，与状态无关。
+   *   组件卸载重挂时重新执行。
+   */
   useEffect(() => {
     const canvas = canvasRef.current
     if (!canvas) return
@@ -322,6 +374,26 @@ const SnakeGame: React.FC = () => {
 
   // ── 游戏循环 ──────────────────────────────────────────
 
+  /**
+   * 游戏主循环 —— requestAnimationFrame (rAF) 回调
+   *
+   * 工作原理（类比节拍器 🎵）：
+   *   浏览器每秒钟调用 gameLoop 约 60 次（一帧 = 约 16.7ms）
+   *   但蛇不应该每帧都移动，否则会快到不可控
+   *   所以我们用"时间门控"来限速：
+   *     - 每帧进来，先看距离上次移动过去了多少毫秒
+   *     - 如果 ≥ moveIntervalRef.current（当前速度间隔），就执行一步
+   *     - 否则跳过，等下一帧再说
+   *   好比节拍器：嘀-嗒-嘀-嗒，一帧一帧地打拍子，
+   *   但蛇只在"嘀"的时候走一步，其他拍子只是重绘画面
+   *
+   * 为什么用 requestAnimationFrame 而不是 setInterval？
+   *   1. rAF 与显示器刷新率同步（60Hz），画面更流畅
+   *   2. 浏览器标签页切到后台时自动暂停 rAF，节省 CPU
+   *   3. rAF 的时间戳参数（timestamp）来自浏览器的高精度计时器，比 Date.now() 更准
+   *
+   * @param timestamp - 浏览器提供的 DOMHighResTimeStamp，页面加载后的毫秒数
+   */
   const gameLoop = useCallback((timestamp: number) => {
     const currentStatus = statusRef.current
 
@@ -454,8 +526,30 @@ const SnakeGame: React.FC = () => {
   }, [startGame, togglePause])
 
   // ── rAF 生命周期 ──────────────────────────────────────
-  // rAF 仅在 running / paused 时运行，idle / over 停止以节省资源
+  //
+  // 两个 useEffect 的职责分工：
+  //
+  // 【useEffect A】仅挂载时执行（空依赖 []）：
+  //   - 画第一帧（idle 状态遮罩："🐍 贪吃蛇 — 按空格键开始"）
+  //   - 注册组件卸载时的清理：取消残留的 requestAnimationFrame，防止内存泄漏
+  //   - 不启动游戏循环（因为此时 status 是 idle）
+  //
+  // 【useEffect B】每次 status 变化时执行（依赖 [status]）：
+  //   - running / paused：启动或恢复 rAF 循环，游戏开始运转
+  //   - idle / over：停止 rAF 循环，画一帧静态画面后不再更新
+  //   - 这样 idle 和 over 状态下完全不消耗 CPU（没有 rAF 循环在跑）
+  //
+  // 为什么要把 rAF 管理放在 useEffect 中？
+  //   因为 startGame / togglePause 只修改 status React 状态，
+  //   而启动/停止 rAF 是副作用（side effect），应该由 useEffect 来响应状态变化，
+  //   这样保证 React 状态与 rAF 运行状态始终同步。
 
+  /**
+   * 【useEffect A】挂载时：绘制 idle 初始画面 + 注册卸载清理
+   *
+   * draw() 画出待开始遮罩，让用户看到"🐍 贪吃蛇"欢迎画面
+   * 返回的清理函数在组件卸载时取消 rAF，防止继续回调已卸载的组件
+   */
   useEffect(() => {
     // 挂载时绘制初始画面（idle 遮罩），不启动 rAF
     draw()
@@ -463,7 +557,18 @@ const SnakeGame: React.FC = () => {
     return () => cancelAnimationFrame(animRef.current)
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // status 变化时管理 rAF
+  /**
+   * 【useEffect B】status 变化时：管理 rAF 的启动和停止
+   *
+   * running / paused 状态：需要持续渲染
+   *   - 先取消旧的 rAF（防止重复启动导致越来越快）
+   *   - 重置 lastMoveRef 为 0（防止暂停恢复后蛇瞬间移动，因为上次移动时间戳是旧的）
+   *   - 启动新的 rAF 循环
+   *
+   * idle / over 状态：不需要连续渲染，只需一帧静态画面
+   *   - 取消 rAF（停止消耗 CPU）
+   *   - 调用 draw() 画一帧最终画面（结束遮罩或待开始遮罩）
+   */
   useEffect(() => {
     if (status === 'running' || status === 'paused') {
       // 启动/恢复 rAF 循环
@@ -582,6 +687,34 @@ const SnakeGame: React.FC = () => {
 
 // ── Canvas 辅助：绘制圆角矩形 ──────────────────────────
 
+/**
+ * 在 Canvas 上绘制一个圆角矩形路径（不填充，仅定义路径）
+ *
+ * 为什么不用 CanvasRenderingContext2D.roundRect()？
+ *   roundRect() 是较新的 API（Chrome 99+，2022年），部分旧浏览器不支持
+ *   使用 arcTo() 手动绘制圆角矩形有更好的兼容性
+ *
+ * arcTo() 的用法说明（这个 API 不太直观）：
+ *   arcTo(x1, y1, x2, y2, r) 的意思是：
+ *   "从当前位置，画一条直线到 (x1,y1) 再拐弯到 (x2,y2)，
+ *    拐弯处用半径为 r 的圆弧过渡"
+ *   它不是直接"画一个圆弧"——它画的是两条直线的圆角过渡
+ *
+ * 路径绘制顺序（以矩形左上角为例）：
+ *   1. moveTo(x + r, y)         — 从左上角偏右的位置出发（避开圆角区域）
+ *   2. lineTo(x + w - r, y)     — 画上边（到右上角圆角前停）
+ *   3. arcTo(x+w, y, x+w, y+r, r) — 右上角拐弯：从"右"转到"下"
+ *   4. lineTo(x + w, y + h - r) — 画右边
+ *   5. arcTo(x+w, y+h, x+w-r, y+h, r) — 右下角拐弯
+ *   ... 依此类推，画满四个角后 closePath() 闭合
+ *
+ * 调用方式：先调用 roundRect() 定义路径，再调用 ctx.fill() 或 ctx.stroke()
+ *
+ * @param ctx  - Canvas 2D 绘图上下文
+ * @param x, y - 矩形左上角坐标
+ * @param w, h - 矩形宽高
+ * @param r    - 圆角半径
+ */
 function roundRect(
   ctx: CanvasRenderingContext2D,
   x: number,
